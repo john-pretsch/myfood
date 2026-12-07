@@ -28,7 +28,9 @@ class RecipeController extends Controller
             ->when($request->string('search')->toString(), fn ($query, $search) => $query->where('title', 'like', "%{$search}%"))
             // Multiple tags (tag[]=a&tag[]=b) match recipes having any of them.
             ->when(array_filter(Arr::wrap($request->input('tag'))), fn ($query, $tags) => $query->whereHas('tags', fn ($q) => $q->whereIn('name', $tags)))
-            ->latest()
+            // Most recently viewed or added first; a view always comes after creation.
+            ->orderByRaw('COALESCE(last_viewed_at, created_at) DESC')
+            ->orderByDesc('id')
             ->paginate(6);
 
         return RecipeSummaryResource::collection($recipes);
@@ -72,6 +74,9 @@ class RecipeController extends Controller
 
     public function show(Recipe $recipe)
     {
+        // Base query so recording a view doesn't bump updated_at.
+        Recipe::whereKey($recipe->getKey())->toBase()->update(['last_viewed_at' => now()]);
+
         return new RecipeResource($recipe->load(['recipeIngredients.ingredient', 'steps', 'tags', 'nutrition']));
     }
 
